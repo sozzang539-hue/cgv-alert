@@ -24,21 +24,60 @@ DISCORD_WEBHOOK  = os.getenv("DISCORD_WEBHOOK", "")   # 디스코드 웹훅 URL
 # ────────────────────────
 
 BASE = "https://cgv.co.kr/api/v1/booking"
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36")
+# 실제 브라우저 요청과 최대한 똑같이
 HEADERS = {
     "accept": "application/json",
-    "accept-language": "ko-KR",
+    "accept-language": "ko-KR,ko;q=0.9",
+    "cache-control": "no-cache",
+    "pragma": "no-cache",
+    "priority": "u=1, i",
     "referer": "https://cgv.co.kr/cnm/movieBook/movie",
-    "user-agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                   "(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"),
+    "sec-ch-ua": '"Chromium";v="156", "Google Chrome";v="156", "Not/A)Brand";v="24"',
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": '"Windows"',
+    "sec-fetch-dest": "empty",
+    "sec-fetch-mode": "cors",
+    "sec-fetch-site": "same-origin",
+    "user-agent": UA,
+    "x-original-user-agent": UA,
+}
+PAGE_HEADERS = {
+    "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "accept-language": "ko-KR,ko;q=0.9",
+    "sec-fetch-dest": "document",
+    "sec-fetch-mode": "navigate",
+    "sec-fetch-site": "none",
+    "upgrade-insecure-requests": "1",
+    "user-agent": UA,
 }
 BOOK_URL = "https://cgv.co.kr/cnm/movieBook/movie"
 SCREENX_WORDS = ("screenx", "스크린x", "스크린엑스")
 
+# 쿠키 보관 (먼저 예매 페이지에 들러 Cloudflare 쿠키를 받아옴)
+import http.cookiejar
+_jar = http.cookiejar.CookieJar()
+_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_jar))
+_warmed = False
+
+
+def _open(url, headers):
+    try:
+        with _opener.open(urllib.request.Request(url, headers=headers), timeout=15) as r:
+            return r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", "replace")[:300].replace("\n", " ")
+        raise RuntimeError(f"HTTP {e.code} / 응답 앞부분: {body}") from None
+
 
 def get(path):
-    req = urllib.request.Request(f"{BASE}/{path}", headers=HEADERS)
-    with urllib.request.urlopen(req, timeout=15) as r:
-        return r.read().decode("utf-8", "replace")
+    global _warmed
+    if not _warmed:
+        _open(BOOK_URL, PAGE_HEADERS)  # 예매 페이지 먼저 방문
+        _warmed = True
+        time.sleep(1)
+    return _open(f"{BASE}/{path}", HEADERS)
 
 
 def find_dates(obj):
