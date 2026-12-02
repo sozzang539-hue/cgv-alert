@@ -2,13 +2,17 @@ name: CGV 여의도 SCREENX 둠스데이 알리미
 
 on:
   schedule:
-    - cron: "*/5 * * * *"   # 5분마다 (GitHub 사정으로 몇 분 밀릴 수 있음)
+    - cron: "*/5 * * * *"   # 5분마다 실행, 실행 1번당 4분 동안 1분 간격으로 확인
   workflow_dispatch:         # Actions 탭에서 수동 실행 버튼
+
+concurrency:
+  group: cgv-alert
+  cancel-in-progress: false
 
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
 
@@ -25,9 +29,11 @@ jobs:
 
       - name: CGV 확인
         env:
+          CGV_LOOP_MIN: "4"
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python cgv_doomsday_alert.py --once
 
       - name: 결과 저장
