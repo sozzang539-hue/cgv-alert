@@ -21,6 +21,7 @@ INTERVAL  = int(os.getenv("CGV_INTERVAL", "60"))   # 초. 너무 짧게 하면 �
 TELEGRAM_TOKEN   = os.getenv("TELEGRAM_TOKEN", "")    # 텔레그램 봇 토큰
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")  # 내 chat id
 DISCORD_WEBHOOK  = os.getenv("DISCORD_WEBHOOK", "")   # 디스코드 웹훅 URL
+NTFY_TOPIC       = os.getenv("NTFY_TOPIC", "")        # ntfy 앱 구독 주제 이름
 # ────────────────────────
 
 BASE = "https://cgv.co.kr/api/v1/booking"
@@ -125,6 +126,13 @@ def notify(msg):
                 headers={"content-type": "application/json", "user-agent": "cgv-alert"}), timeout=10)
         except Exception as e:
             print("디스코드 전송 실패:", e)
+    if NTFY_TOPIC:
+        try:
+            urllib.request.urlopen(urllib.request.Request(
+                f"https://ntfy.sh/{NTFY_TOPIC}", data=msg.encode("utf-8"),
+                headers={"Title": "CGV Doomsday", "Priority": "urgent", "Tags": "rotating_light"}), timeout=10)
+        except Exception as e:
+            print("ntfy 전송 실패:", e)
     try:
         import winsound  # Windows에서만
         for _ in range(5):
@@ -155,23 +163,35 @@ def main():
                 st = json.load(f)
         except Exception:
             st = {"dates": [], "sx": []}
-        try:
-            dates, sx = check()
-        except Exception as e:
-            print("조회 실패:", e)
-            sys.exit(1)  # 실패하면 GitHub가 메일로 알려줌
-        new_sx = sorted(set(sx) - set(st["sx"]))
-        new_dates = sorted(set(dates) - set(st["dates"]))
-        if new_sx:
-            notify(f"🚨 여의도 SCREENX 둠스데이 예매 오픈! ({fmt(new_sx)})\n{BOOK_URL}")
-        elif new_dates:
-            notify(f"⚠️ 여의도 둠스데이 일정 생김 ({fmt(new_dates)}) - SCREENX는 아직\n{BOOK_URL}")
-        else:
-            print(f"새 소식 없음 (날짜 {len(dates)}개 / SCREENX {len(sx)}개)")
+        # CGV_LOOP_MIN 분 동안 1분 간격으로 반복 확인 (GitHub 5분 주기 사이 공백 메우기)
+        loop_min = int(os.getenv("CGV_LOOP_MIN", "0"))
+        end = time.time() + loop_min * 60
+        seen_d, seen_s = set(st["dates"]), set(st["sx"])
+        ok = 0
+        while True:
+            now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).strftime("%H:%M:%S")
+            try:
+                dates, sx = check()
+                new_sx = sorted(set(sx) - seen_s)
+                new_dates = sorted(set(dates) - seen_d)
+                if new_sx:
+                    notify(f"🚨 여의도 SCREENX 둠스데이 예매 오픈! ({fmt(new_sx)})\n{BOOK_URL}")
+                elif new_dates:
+                    notify(f"⚠️ 여의도 둠스데이 일정 생김 ({fmt(new_dates)}) - SCREENX는 아직\n{BOOK_URL}")
+                else:
+                    print(f"[{now}] 새 소식 없음 (날짜 {len(dates)}개 / SCREENX {len(sx)}개)")
+                seen_d |= set(dates); seen_s |= set(sx)
+                ok += 1
+            except Exception as e:
+                print(f"[{now}] 조회 실패:", e)
+            if time.time() + 60 > end:
+                break
+            time.sleep(60)
         os.makedirs("state", exist_ok=True)
         with open(state_path, "w") as f:
-            json.dump({"dates": sorted(set(dates) | set(st["dates"])),
-                       "sx": sorted(set(sx) | set(st["sx"]))}, f)
+            json.dump({"dates": sorted(seen_d), "sx": sorted(seen_s)}, f)
+        if ok == 0:
+            sys.exit(1)  # 전부 실패하면 GitHub가 메일로 알려줌
         return
 
     print(f"감시 시작: 여의도(siteNo={SITE_NO}) / 영화번호 {MOVIE_NO} / {INTERVAL}초 간격")
