@@ -1,0 +1,37 @@
+name: 실전 테스트 (지금 상영 중인 영화로)
+
+on:
+  workflow_dispatch:
+    inputs:
+      movie_no:
+        description: "여의도에서 지금 상영 중인 영화 번호"
+        default: "30001790"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 감지 + 디스코드 알림 테스트 (이전 기록 없이)
+        env:
+          CGV_MOVIE_NO: ${{ inputs.movie_no }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: python cgv_doomsday_alert.py --once
+
+      - name: 첫 상영일 시간표 원문 (SCREENX 표기 확인용)
+        env:
+          CGV_MOVIE_NO: ${{ inputs.movie_no }}
+        run: |
+          python - <<'EOF'
+          import json, cgv_doomsday_alert as m
+          raw = m.get(f"searchSiteScnscYmdListByMov?coCd=A420&siteNo={m.SITE_NO}&movNo={m.MOVIE_NO}")
+          dates = m.find_dates(json.loads(raw))
+          print("상영 날짜:", dates)
+          if dates:
+              sch = m.get(f"searchSchByMov?coCd=A420&siteNo={m.SITE_NO}&scnYmd={dates[0]}&movNo={m.MOVIE_NO}&rtctlScopCd=08")
+              print(sch[:3000])
+          EOF
