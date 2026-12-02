@@ -1,0 +1,16 @@
+name: 디스코드 알림 테스트
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 테스트 알림 보내기
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: |
+          curl -sf -H "Content-Type: application/json" \
+            -d '{"content":"✅ CGV 알리미 테스트 알림! 이게 보이면 설정 완료"}' \
+            "$DISCORD_WEBHOOK" && echo "전송 성공"
